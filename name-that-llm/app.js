@@ -29,22 +29,37 @@ const errorState = document.querySelector("#error-state");
 const resultState = document.querySelector("#result-state");
 
 const PROVIDERS = {
-  claude: { name: "Anthropic", mark: "A" },
-  gpt: { name: "OpenAI", mark: "◉" },
-  gemini: { name: "Google", mark: "G" },
-  glm: { name: "Z.ai (GLM)", mark: "Z" },
-  qwen: { name: "Alibaba (Qwen)", mark: "Q" },
-  kimi: { name: "Moonshot AI", mark: "K" },
+  claude: { key: "claude", name: "Anthropic", logo: "./assets/logos/anthropic.svg" },
+  gpt: { key: "gpt", name: "OpenAI", logo: "./assets/logos/openai.svg" },
+  gemini: { key: "gemini", name: "Google", logo: "./assets/logos/google.svg" },
+  glm: { key: "glm", name: "Z.ai (GLM)", logo: "./assets/logos/zai.svg" },
+  qwen: { key: "qwen", name: "Alibaba (Qwen)", logo: "./assets/logos/qwen.svg" },
+  kimi: { key: "kimi", name: "Moonshot AI", logo: "./assets/logos/moonshotai.svg" },
 };
+
+function providerFor(modelName) {
+  const normalized = String(modelName || "").toLowerCase();
+  const family = Object.keys(PROVIDERS).find((key) => normalized.startsWith(key));
+  if (family) return PROVIDERS[family];
+  const key = normalized.split("-")[0] || "unknown";
+  return { key, name: key === "unknown" ? "Unknown lab" : key.toUpperCase(), logo: "./assets/logos/generic.svg" };
+}
+
+function providerLogo(provider, className) {
+  const image = document.createElement("img");
+  image.className = className;
+  image.src = provider.logo;
+  image.alt = "";
+  image.setAttribute("aria-hidden", "true");
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.addEventListener("error", () => { image.hidden = true; }, { once: true });
+  return image;
+}
 
 function countWords(text) {
   const trimmed = text.trim();
   return trimmed ? trimmed.split(/\s+/).length : 0;
-}
-
-function providerFor(modelName) {
-  const family = String(modelName || "").toLowerCase().split("-")[0];
-  return PROVIDERS[family] || { name: family ? family.toUpperCase() : "Model", mark: "•" };
 }
 
 function setBusy(isBusy) {
@@ -81,7 +96,7 @@ function renderResult(modelOutput, elapsedMs) {
   if (!candidates.length) throw new Error("The model returned no candidate scores. Please try again.");
 
   const winner = candidates[0];
-  const provider = providerFor(winner.label);
+  const winnerProvider = providerFor(winner.label);
   const root = document.createDocumentFragment();
 
   const top = el("div", "result-top");
@@ -90,33 +105,77 @@ function renderResult(modelOutput, elapsedMs) {
   root.append(top);
 
   const winnerRow = el("div", "winner");
-  winnerRow.append(el("div", "provider-mark", provider.mark));
+  const winnerBadge = el("div", "provider-mark");
+  winnerBadge.append(providerLogo(winnerProvider, "provider-logo provider-logo--winner"));
+  winnerRow.append(winnerBadge);
   const identity = el("div", "winner-identity");
   identity.append(el("h2", "winner-name", winner.label));
-  identity.append(el("div", "winner-provider", provider.name));
+  identity.append(el("div", "winner-provider", winnerProvider.name));
   winnerRow.append(identity);
   root.append(winnerRow);
 
+  const score = Number(winner.confidence || 0);
   const scoreLine = el("div", "score-line");
   scoreLine.append(el("span", "", "Relative model score"));
-  const score = Number(winner.confidence || 0);
   scoreLine.append(el("strong", "", `${(score * 100).toFixed(1)}%`));
   root.append(scoreLine);
-
   const track = el("div", "score-track");
   const fill = el("div", "score-fill");
   fill.style.width = `${Math.min(100, Math.max(0, score * 100))}%`;
   track.append(fill);
   root.append(track);
 
-  root.append(el("h3", "alternatives-heading", "Other likely matches"));
-  for (const [index, candidate] of candidates.slice(1, 5).entries()) {
-    const row = el("div", "candidate");
-    row.append(el("span", "candidate-rank", String(index + 2).padStart(2, "0")));
-    row.append(el("span", "candidate-name", candidate.label));
-    row.append(el("span", "candidate-score", `${(Number(candidate.confidence || 0) * 100).toFixed(1)}%`));
-    root.append(row);
+  const labTotals = new Map();
+  for (const candidate of candidates) {
+    const provider = providerFor(candidate.label);
+    const confidence = Math.max(0, Number(candidate.confidence || 0));
+    const current = labTotals.get(provider.key) || { provider, confidence: 0 };
+    current.confidence += confidence;
+    labTotals.set(provider.key, current);
   }
+  const labScores = [...labTotals.values()].sort((a, b) => b.confidence - a.confidence);
+  root.append(el("h3", "section-heading", "AI lab probability"));
+  root.append(el(
+    "p",
+    "section-note",
+    candidates.length >= 18
+      ? "Candidate scores are summed by the lab that produced each model."
+      : `Summed from the ${candidates.length} model scores returned by this backend.`,
+  ));
+  const labList = el("div", "lab-list");
+  for (const lab of labScores) {
+    const row = el("div", "lab-row");
+    const logoBox = el("div", "lab-logo-box");
+    logoBox.append(providerLogo(lab.provider, "lab-logo"));
+    row.append(logoBox);
+    row.append(el("span", "lab-name", lab.provider.name));
+    row.append(el("strong", "lab-score", `${(lab.confidence * 100).toFixed(1)}%`));
+    const labTrack = el("div", "lab-track");
+    const labFill = el("div", "lab-fill");
+    labFill.style.width = `${Math.min(100, Math.max(0, lab.confidence * 100))}%`;
+    labTrack.append(labFill);
+    row.append(labTrack);
+    labList.append(row);
+  }
+  root.append(labList);
+
+  root.append(el("h3", "section-heading model-heading", "Top 6 candidate models"));
+  const modelList = el("div", "model-list");
+  for (const [index, candidate] of candidates.slice(0, 6).entries()) {
+    const provider = providerFor(candidate.label);
+    const row = el("div", "candidate");
+    row.append(el("span", "candidate-rank", String(index + 1).padStart(2, "0")));
+    const logoBox = el("div", "candidate-logo-box");
+    logoBox.append(providerLogo(provider, "candidate-logo"));
+    row.append(logoBox);
+    const details = el("div", "candidate-details");
+    details.append(el("span", "candidate-name", candidate.label));
+    details.append(el("span", "candidate-lab", provider.name));
+    row.append(details);
+    row.append(el("span", "candidate-score", `${(Number(candidate.confidence || 0) * 100).toFixed(1)}%`));
+    modelList.append(row);
+  }
+  root.append(modelList);
 
   root.append(el("p", "result-disclaimer", "Statistical attribution only. Short or edited passages can make model identification unreliable."));
   resultState.replaceChildren(root);
@@ -134,6 +193,15 @@ function parseActionHtml(markup) {
   // that HTML into the live page.
   const parsed = new DOMParser().parseFromString(markup, "text/html");
   const root = parsed;
+  const scoreData = root.querySelector(".prediction-data")?.getAttribute("data-prediction");
+  if (scoreData) {
+    try {
+      const modelOutput = JSON.parse(scoreData);
+      if (Array.isArray(modelOutput?.confidences) && modelOutput.confidences.length) return modelOutput;
+    } catch (_) {
+      // Fall through to the compact legacy HTML scores below.
+    }
+  }
   const readScore = (node) => {
     const score = Number.parseFloat(node?.textContent?.replace("%", ""));
     return Number.isFinite(score) ? score / 100 : null;

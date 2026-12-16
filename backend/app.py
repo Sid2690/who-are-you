@@ -1,5 +1,6 @@
 """Gradio inference API for Name That LLM (CPU-friendly, lazy-loaded classifier)."""
 import html
+import json
 import sys
 import threading
 import time
@@ -114,18 +115,28 @@ def _ensure_models():
 
 
 def _forensics_html(ranked_models, latency_ms: float) -> str:
-    """Render a compact, brand-marked result and a short list of alternatives."""
+    """Render a compact result with six candidates and inert full-score data."""
     top_model, top_prob = ranked_models[0]
     family = _norm_family(top_model)
     lab_info = LAB_META.get(family, {"lab": family.title(), "color": "#607565"})
-    marks = {"claude": "A", "gpt": "◉", "gemini": "G", "glm": "Z", "qwen": "Q", "kimi": "K"}
+    marks = {"claude": "A", "gpt": "◉", "gemini": "G", "glm": "", "qwen": "Q", "kimi": "K"}
     mark = marks.get(family, family[:1].upper())
     alternatives = "".join(
         f"<div class='alt-row'><span class='alt-rank'>{i:02d}</span>"
         f"<span class='alt-name'>{html.escape(name)}</span>"
         f"<span class='alt-score'>{prob * 100:.1f}%</span></div>"
-        for i, (name, prob) in enumerate(ranked_models[1:5], start=2)
+        for i, (name, prob) in enumerate(ranked_models[1:6], start=2)
     )
+    score_payload = json.dumps(
+        {
+            "confidences": [
+                {"label": name, "confidence": probability}
+                for name, probability in ranked_models
+            ]
+        },
+        separators=(",", ":"),
+    )
+    score_payload_attr = html.escape(score_payload, quote=True)
     return f"""
     <div class="result-topline">
       <span class="result-label">Attribution result</span>
@@ -140,6 +151,7 @@ def _forensics_html(ranked_models, latency_ms: float) -> str:
     <div class="score-track"><div class="score-fill" style="width:{min(100, max(0, top_prob * 100)):.1f}%"></div></div>
     <div class="alternatives-title">Other likely matches</div>
     {alternatives}
+    <div class="prediction-data" data-prediction="{score_payload_attr}" hidden></div>
     <div class="result-note">Statistical attribution only. Short or edited text can make model identification unreliable.</div>
     """
 
@@ -179,7 +191,7 @@ def predict(text: str):
             for name, probability in sorted_models
         ]
     }
-    return _forensics_html(sorted_models[:5], latency_ms), api_result
+    return _forensics_html(sorted_models, latency_ms), api_result
 
 
 with gr.Blocks(title="Name That LLM", css=CUSTOM_CSS, theme=gr.themes.Base()) as demo:
@@ -192,7 +204,7 @@ with gr.Blocks(title="Name That LLM", css=CUSTOM_CSS, theme=gr.themes.Base()) as
         <section class="page-intro">
           <p class="eyebrow">A small authorship study</p>
           <h1 class="page-title">Who might have written this?</h1>
-          <p class="page-copy">Paste a passage to compare its writing patterns against 18 language models. Your text is analyzed locally by this app.</p>
+          <p class="page-copy">Paste a passage to compare its writing patterns against 18 language models. The local classifier runs on this temporary Actions server; no language model is queried.</p>
         </section>
         """
     )
@@ -207,7 +219,7 @@ with gr.Blocks(title="Name That LLM", css=CUSTOM_CSS, theme=gr.themes.Base()) as
                     value="",
                     show_label=True,
                 )
-                gr.HTML("<div class='input-hint'>Best with 36–274 words. Your text stays in this local session.</div>")
+                gr.HTML("<div class='input-hint'>Best with 36–274 words. Text is processed on this temporary Actions runner.</div>")
                 with gr.Row():
                     btn = gr.Button("Identify model", variant="primary", scale=3)
                     clr = gr.Button("Clear", variant="secondary", scale=1)

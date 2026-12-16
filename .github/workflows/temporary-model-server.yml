@@ -2,6 +2,9 @@ name: Temporary 6-hour model server
 
 on:
   workflow_dispatch:
+  schedule:
+    # Four scheduled rotations daily; an active server is allowed to finish.
+    - cron: '0 */6 * * *' # 00:00, 06:00, 12:00, 18:00 UTC
 
 permissions:
   contents: write
@@ -10,7 +13,7 @@ permissions:
 
 concurrency:
   group: temporary-model-server
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   serve:
@@ -20,10 +23,24 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}
     steps:
+      - name: Record this rotation's serving deadline
+        id: timing
+        shell: bash
+        run: echo "started_at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Check out repository
         uses: actions/checkout@v7
         with:
           persist-credentials: true
+
+      - name: Restore classifier model files
+        uses: actions/cache@v6
+        with:
+          path: |
+            backend/model.joblib
+            backend/logreg_222k_bundle.joblib
+          # Bump v1 if the serialized classifier artifacts are intentionally replaced.
+          key: name-that-llm-classifier-v1-${{ runner.os }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -35,7 +52,7 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
 
-      - name: Download the model files from the original Space
+      - name: Load cached classifier artifacts (download on cache miss)
         run: python backend/download_models.py
 
       - name: Start Gradio API
@@ -142,11 +159,16 @@ jobs:
       - name: Publish the temporary endpoint to the static UI
         env:
           TUNNEL_URL: ${{ steps.tunnel.outputs.url }}
+          SERVER_STARTED_AT: ${{ steps.timing.outputs.started_at }}
         run: |
           python - <<'PY'
           import json, os
           from datetime import datetime, timedelta, timezone
-          expires = datetime.now(timezone.utc) + timedelta(hours=5, minutes=50)
+          # Reserve one minute before the six-hour job limit for safe shutdown.
+          started = datetime.fromtimestamp(int(os.environ["SERVER_STARTED_AT"]), timezone.utc)
+          expires = started + timedelta(minutes=359)
+          if expires <= datetime.now(timezone.utc):
+              raise SystemExit("The server startup took longer than this rotation's serving window.")
           data = {
               "mode": "actions",
               "backend_url": os.environ["TUNNEL_URL"],
@@ -197,8 +219,20 @@ jobs:
         if: steps.deployment_retry_2.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
-      - name: Keep the temporary server alive
-        run: sleep 20700
+      - name: Keep the temporary server alive until the next rotation window
+        env:
+          SERVER_STARTED_AT: ${{ steps.timing.outputs.started_at }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          deadline=$((SERVER_STARTED_AT + 359 * 60))
+          remaining=$((deadline - $(date +%s)))
+          if (( remaining <= 0 )); then
+            echo "The scheduled serving window elapsed before the endpoint was published." >&2
+            exit 1
+          fi
+          echo "Keeping the backend alive for ${remaining}s; this run ends one minute before its six-hour limit."
+          sleep "$remaining"
 
       - name: Stop the temporary server and tunnel
         if: always()
