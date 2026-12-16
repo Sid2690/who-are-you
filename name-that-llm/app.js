@@ -1,20 +1,22 @@
-const HF_SPACE = "https://youssef-bakir-name-that-llm.hf.space";
-
 async function getPredictUrl() {
+  let response;
   let config;
   try {
-    const response = await fetch(`./backend.json?v=${Date.now()}`, { cache: "no-store" });
-    if (response.ok) config = await response.json();
+    response = await fetch(`./backend.json?v=${Date.now()}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    config = await response.json();
   } catch (_) {
-    // Keep the Hugging Face endpoint as the fallback if the status file is unavailable.
+    throw new Error("The GitHub Actions backend is not configured. Start the Temporary 6-hour model server workflow.");
   }
-  if (config?.mode === "actions") {
-    if (!config.backend_url || (config.expires_at && Date.now() >= Date.parse(config.expires_at))) {
-      throw new Error("The temporary GitHub Actions server is offline or expired. Start its workflow again.");
-    }
-    return `${config.backend_url.replace(/\/+$/, "")}/gradio_api/call/predict`;
+
+  if (config?.mode !== "actions" || !config.backend_url) {
+    throw new Error("The GitHub Actions backend is not active. Start the Temporary 6-hour model server workflow.");
   }
-  return `${HF_SPACE}/gradio_api/call/predict`;
+  const expiresAt = Date.parse(config.expires_at || "");
+  if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) {
+    throw new Error("The temporary GitHub Actions server is offline or expired. Start its workflow again.");
+  }
+  return `${config.backend_url.replace(/\/+$/, "")}/gradio_api/call/predict`;
 }
 
 const passage = document.querySelector("#passage");
@@ -126,7 +128,30 @@ function renderResult(modelOutput, elapsedMs) {
   identifyButton.querySelector(".button-label").textContent = "Identify model";
 }
 
-async function callSpace(text) {
+function parseActionHtml(markup) {
+  // Older running backend revisions returned a styled HTML result as their
+  // only API output. Parse it inertly for backwards compatibility; never inject
+  // that HTML into the live page.
+  const parsed = new DOMParser().parseFromString(markup, "text/html");
+  const root = parsed.body;
+  const readScore = (node) => {
+    const score = Number.parseFloat(node?.textContent?.replace("%", ""));
+    return Number.isFinite(score) ? score / 100 : null;
+  };
+  const label = root.querySelector(".winner-model")?.textContent?.trim();
+  const confidence = readScore(root.querySelector(".score-value"));
+  if (!label || confidence === null) return null;
+
+  const confidences = [{ label, confidence }];
+  for (const row of root.querySelectorAll(".alt-row")) {
+    const name = row.querySelector(".alt-name")?.textContent?.trim();
+    const score = readScore(row.querySelector(".alt-score"));
+    if (name && score !== null) confidences.push({ label: name, confidence: score });
+  }
+  return { confidences };
+}
+
+async function callBackend(text) {
   const startedAt = performance.now();
   const predictUrl = await getPredictUrl();
   const startResponse = await fetch(predictUrl, {
@@ -134,14 +159,14 @@ async function callSpace(text) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: [text] }),
   });
-  if (!startResponse.ok) throw new Error(`Could not reach the model Space (HTTP ${startResponse.status}).`);
+  if (!startResponse.ok) throw new Error(`The Actions model backend could not start a prediction (HTTP ${startResponse.status}).`);
   const { event_id: eventId } = await startResponse.json();
-  if (!eventId) throw new Error("The model Space did not return a prediction job ID.");
+  if (!eventId) throw new Error("The Actions backend did not return a prediction job ID.");
 
   const resultResponse = await fetch(`${predictUrl}/${encodeURIComponent(eventId)}`, {
     headers: { Accept: "text/event-stream" },
   });
-  if (!resultResponse.ok) throw new Error(`The model request failed (HTTP ${resultResponse.status}).`);
+  if (!resultResponse.ok) throw new Error(`The Actions backend prediction failed (HTTP ${resultResponse.status}).`);
   const streamText = await resultResponse.text();
   const blocks = streamText.split(/\r?\n\r?\n/);
   for (const block of blocks) {
@@ -170,9 +195,18 @@ identifyButton.addEventListener("click", async () => {
   errorState.textContent = "";
   setBusy(true);
   try {
-    const { outputs, elapsedMs } = await callSpace(text);
-    const modelOutput = outputs?.[2];
-    if (!modelOutput) throw new Error("The model response was incomplete. Please try again.");
+    const { outputs, elapsedMs } = await callBackend(text);
+    const outputValues = Array.isArray(outputs) ? outputs : [outputs];
+    let modelOutput = outputValues.find(
+      (value) => value && typeof value === "object" && Array.isArray(value.confidences),
+    );
+    if (!modelOutput) {
+      const htmlOutput = outputValues.find(
+        (value) => typeof value === "string" && value.includes("winner-model"),
+      );
+      if (htmlOutput) modelOutput = parseActionHtml(htmlOutput);
+    }
+    if (!modelOutput) throw new Error("The Actions backend returned an unexpected result. Restart its workflow and try again.");
     renderResult(modelOutput, elapsedMs);
   } catch (error) {
     showError(error?.message || "Something went wrong while contacting the model.");

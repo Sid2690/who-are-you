@@ -1,4 +1,4 @@
-"""Flagship Gradio Space UI for Name That LLM (ZeroGPU + Lazy Loading)."""
+"""Gradio inference API for Name That LLM (CPU-friendly, lazy-loaded classifier)."""
 import html
 import sys
 import threading
@@ -173,7 +173,13 @@ def predict(text: str):
     by_model = {label: float(p) for label, p in zip(classes, probs)}
     sorted_models = sorted(by_model.items(), key=lambda x: -x[1])
     latency_ms = (time.perf_counter() - t0) * 1000.0
-    return _forensics_html(sorted_models[:5], latency_ms)
+    api_result = {
+        "confidences": [
+            {"label": name, "confidence": probability}
+            for name, probability in sorted_models
+        ]
+    }
+    return _forensics_html(sorted_models[:5], latency_ms), api_result
 
 
 with gr.Blocks(title="Name That LLM", css=CUSTOM_CSS, theme=gr.themes.Base()) as demo:
@@ -212,7 +218,8 @@ with gr.Blocks(title="Name That LLM", css=CUSTOM_CSS, theme=gr.themes.Base()) as
                 label="Result",
             )
 
-    btn.click(predict, inputs=[inp], outputs=[verdict_html])
+    verdict_data = gr.JSON(label="Prediction data", visible=False)
+    btn.click(predict, inputs=[inp], outputs=[verdict_html, verdict_data])
     clr.click(lambda: ("", """<div class=\"empty-state\"><div class=\"empty-symbol\">?</div><div class=\"empty-title\">Your result will appear here</div><div class=\"empty-copy\">Paste a passage, then choose Identify model.</div></div>"""), outputs=[inp, verdict_html])
 
 if __name__ == "__main__":
