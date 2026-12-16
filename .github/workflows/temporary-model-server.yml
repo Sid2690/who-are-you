@@ -71,7 +71,7 @@ jobs:
           # live, so we also require a registered connection.
           TUNNEL_URL=""
           REGISTERED=0
-          for i in $(seq 1 90); do
+          for i in $(seq 1 60); do
             TUNNEL_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/name-that-llm-cloudflared.log | head -n 1 || true)"
             if grep -q "Registered tunnel connection" /tmp/name-that-llm-cloudflared.log; then
               REGISTERED=1
@@ -111,7 +111,10 @@ jobs:
           # through public DNS (Cloudflare, then Google) and connect with
           # `curl --resolve`, which skips the runner's local cache entirely.
           READY=0
-          for i in $(seq 1 36); do
+          for i in $(seq 1 144); do
+            if (( i % 12 == 0 )); then
+              echo "Waiting for public tunnel DNS/HTTP readiness (attempt $i/144)"
+            fi
             IP=""
             for DNS_SERVER in 1.1.1.1 8.8.8.8; do
               IP="$(dig +time=2 +tries=1 +short @"$DNS_SERVER" "$HOST" A 2>/dev/null | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | head -n 1 || true)"
