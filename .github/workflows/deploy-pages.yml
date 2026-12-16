@@ -21,7 +21,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -32,6 +32,33 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: name-that-llm
-      - name: Deploy to Pages
+      # deploy-pages@v5 can miss the just-uploaded artifact while GitHub's
+      # artifact listing is propagating. Retry only deployment: uploading a
+      # second artifact in this run can make the artifact name ambiguous.
+      - name: Deploy to Pages (attempt 1)
         id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before Pages deploy retry 1
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 5
+      - name: Deploy to Pages (attempt 2)
+        id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before Pages deploy retry 2
+        if: steps.deployment_retry_1.outcome == 'failure'
+        run: sleep 20
+      - name: Deploy to Pages (attempt 3)
+        id: deployment_retry_2
+        if: steps.deployment_retry_1.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      - name: Wait before Pages deploy retry 3
+        if: steps.deployment_retry_2.outcome == 'failure'
+        run: sleep 60
+      - name: Deploy to Pages (final attempt)
+        id: deployment_retry_3
+        if: steps.deployment_retry_2.outcome == 'failure'
         uses: actions/deploy-pages@v5
