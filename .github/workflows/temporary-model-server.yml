@@ -76,7 +76,27 @@ jobs:
             exit 1
           fi
           echo "Temporary endpoint created: $TUNNEL_URL"
-          curl --retry 12 --retry-delay 2 --retry-all-errors -fsS "$TUNNEL_URL/" >/dev/null
+          # Quick Tunnel DNS can lag behind cloudflared's URL announcement.
+          # Keep probing for up to about six minutes before failing the job.
+          READY=0
+          for i in $(seq 1 36); do
+            if curl -fsS --connect-timeout 5 --max-time 10 "$TUNNEL_URL/" >/dev/null 2>/tmp/name-that-llm-tunnel-probe.err; then
+              READY=1
+              break
+            fi
+            if (( i % 6 == 0 )); then
+              echo "Tunnel not reachable yet (attempt $i/36):"
+              cat /tmp/name-that-llm-tunnel-probe.err || true
+            fi
+            sleep 5
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/name-that-llm-tunnel-probe.err || true
+            cat /tmp/name-that-llm-cloudflared.log
+            echo "Temporary tunnel URL did not become reachable" >&2
+            exit 1
+          fi
+          echo "Temporary endpoint is reachable"
           echo "url=$TUNNEL_URL" >> "$GITHUB_OUTPUT"
 
       - name: Publish the temporary endpoint to the static UI
