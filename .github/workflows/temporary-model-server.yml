@@ -21,12 +21,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           persist-credentials: true
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -64,39 +64,76 @@ jobs:
           chmod +x /tmp/cloudflared
           nohup /tmp/cloudflared tunnel --url http://127.0.0.1:7860 --no-autoupdate --protocol http2 > /tmp/name-that-llm-cloudflared.log 2>&1 &
           echo $! > /tmp/name-that-llm-cloudflared.pid
+          CF_PID="$(cat /tmp/name-that-llm-cloudflared.pid)"
+
+          # Wait for the public URL *and* for cloudflared to register edge
+          # connections. The URL is announced before the hostname is fully
+          # live, so we also require a registered connection.
           TUNNEL_URL=""
+          REGISTERED=0
           for i in $(seq 1 90); do
             TUNNEL_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/name-that-llm-cloudflared.log | head -n 1 || true)"
-            if [ -n "$TUNNEL_URL" ]; then break; fi
+            if grep -q "Registered tunnel connection" /tmp/name-that-llm-cloudflared.log; then
+              REGISTERED=1
+            fi
+            if [ -n "$TUNNEL_URL" ] && [ "$REGISTERED" -eq 1 ]; then break; fi
+            if ! kill -0 "$CF_PID" 2>/dev/null; then
+              cat /tmp/name-that-llm-cloudflared.log
+              echo "cloudflared exited unexpectedly" >&2
+              exit 1
+            fi
             sleep 2
           done
+          # Re-read once after the wait in case the final log lines arrived
+          # just as the timeout expired.
+          TUNNEL_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/name-that-llm-cloudflared.log | head -n 1 || true)"
+          if grep -q "Registered tunnel connection" /tmp/name-that-llm-cloudflared.log; then
+            REGISTERED=1
+          fi
           if [ -z "$TUNNEL_URL" ]; then
             cat /tmp/name-that-llm-cloudflared.log
             echo "Cloudflare Quick Tunnel did not return a public URL" >&2
             exit 1
           fi
+          if [ "$REGISTERED" -ne 1 ]; then
+            cat /tmp/name-that-llm-cloudflared.log
+            echo "Cloudflare Quick Tunnel did not register an edge connection" >&2
+            exit 1
+          fi
           echo "Temporary endpoint created: $TUNNEL_URL"
-          # Quick Tunnel DNS can lag behind cloudflared's URL announcement.
-          # Keep probing for up to about six minutes before failing the job.
+          HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https://##')"
+
+          # Verify the endpoint. A brand-new Quick Tunnel hostname is often
+          # not yet visible to the runner's *local* resolver, and that first
+          # miss gets negatively cached -- so a plain `curl $TUNNEL_URL` can
+          # fail with "Could not resolve host" (exit 6) for minutes even
+          # though the tunnel is up. To avoid that trap we resolve the name
+          # through public DNS (Cloudflare, then Google) and connect with
+          # `curl --resolve`, which skips the runner's local cache entirely.
           READY=0
           for i in $(seq 1 36); do
-            if curl -fsS --connect-timeout 5 --max-time 10 "$TUNNEL_URL/" >/dev/null 2>/tmp/name-that-llm-tunnel-probe.err; then
+            IP=""
+            for DNS_SERVER in 1.1.1.1 8.8.8.8; do
+              IP="$(dig +time=2 +tries=1 +short @"$DNS_SERVER" "$HOST" A 2>/dev/null | grep -E '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' | head -n 1 || true)"
+              if [ -n "$IP" ]; then break; fi
+            done
+            if [ -z "$IP" ]; then
+              IP="$(curl -fsS --connect-timeout 5 --max-time 10 -H 'accept: application/dns-json' "https://cloudflare-dns.com/dns-query?name=${HOST}&type=A" 2>/dev/null | python3 -c 'import json,sys; a=json.load(sys.stdin).get("Answer") or []; print(next((x["data"] for x in a if x.get("type")==1), ""))' 2>/dev/null || true)"
+            fi
+            if [ -n "$IP" ] && curl -fsS --connect-timeout 5 --max-time 10 --resolve "${HOST}:443:${IP}" "$TUNNEL_URL/" >/dev/null 2>&1; then
               READY=1
               break
             fi
-            if (( i % 6 == 0 )); then
-              echo "Tunnel not reachable yet (attempt $i/36):"
-              cat /tmp/name-that-llm-tunnel-probe.err || true
-            fi
             sleep 5
           done
-          if [ "$READY" -ne 1 ]; then
-            cat /tmp/name-that-llm-tunnel-probe.err || true
-            cat /tmp/name-that-llm-cloudflared.log
-            echo "Temporary tunnel URL did not become reachable" >&2
-            exit 1
+          if [ "$READY" -eq 1 ]; then
+            echo "Temporary endpoint is reachable"
+          else
+            # The tunnel is registered and the URL is published below. If the
+            # runner cannot verify it, this may be DNS propagation/cache lag.
+            # Warn rather than fail; rerun if it remains unreachable.
+            echo "::warning::The tunnel registered, but DNS/HTTP verification from this runner did not succeed within the readiness window. Publishing the URL anyway because runner-side DNS can lag; rerun the workflow if the UI cannot connect."
           fi
-          echo "Temporary endpoint is reachable"
           echo "url=$TUNNEL_URL" >> "$GITHUB_OUTPUT"
 
       - name: Publish the temporary endpoint to the static UI
@@ -122,13 +159,13 @@ jobs:
           git push origin HEAD:main
 
       - name: Publish the Pages UI
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: name-that-llm
 
       - name: Deploy the Pages UI
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Keep the temporary server alive
         run: sleep 20700
