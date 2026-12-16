@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fa">
+  <meta name="description" content="Compare a passage against 18 language-model writing profiles.">
+  <title>Name That LLM</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <a class="wordmark" href="./" aria-label="Name That LLM home">
+        <span class="wordmark-icon">N</span>
+        <span>Name That LLM</span>
+      </a>
+      <span class="topbar-note">Text authorship · 18 model candidates</span>
+    </header>
+
+    <section class="intro" aria-labelledby="title">
+      <p class="eyebrow">A small authorship study</p>
+      <h1 id="title">Who might have written this?</h1>
+      <p class="intro-copy">Paste a passage to compare its writing patterns with 18 language models.</p>
+    </section>
+
+    <section class="workspace" aria-label="Model comparison">
+      <div class="input-panel">
+        <label for="passage">Your text</label>
+        <textarea id="passage" spellcheck="false" placeholder="Paste a passage here…&#10;&#10;For a more useful comparison, use a few paragraphs and preserve the original punctuation."></textarea>
+        <div class="input-meta">
+          <span id="word-count">0 words</span>
+          <span>Best with 36–274 words</span>
+        </div>
+        <div class="controls">
+          <button id="identify" class="button button-primary" type="button">
+            <span class="button-label">Identify model</span>
+            <span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button id="clear" class="button button-secondary" type="button">Clear</button>
+        </div>
+        <p class="privacy-note">The passage is sent to the public Hugging Face model Space for analysis. Don’t submit sensitive text.</p>
+      </div>
+
+      <section class="result-panel" aria-live="polite" aria-label="Attribution result">
+        <div id="empty-state" class="empty-state">
+          <div class="empty-mark" aria-hidden="true">?</div>
+          <h2>Your result will appear here</h2>
+          <p>Paste a passage, then choose <strong>Identify model</strong>.</p>
+        </div>
+        <div id="loading-state" class="loading-state" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Comparing writing patterns…</span>
+        </div>
+        <div id="error-state" class="error-state" role="alert" hidden></div>
+        <div id="result-state" hidden></div>
+      </section>
+    </section>
+
+    <footer class="page-footer">
+      <span>Statistical attribution, not proof of authorship.</span>
+      <span>Inference powered by Hugging Face Spaces</span>
+    </footer>
+  </main>
+  <script src="./app.js" defer></script>
+</body>
+</html>
