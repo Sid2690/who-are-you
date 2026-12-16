@@ -133,7 +133,7 @@ function parseActionHtml(markup) {
   // only API output. Parse it inertly for backwards compatibility; never inject
   // that HTML into the live page.
   const parsed = new DOMParser().parseFromString(markup, "text/html");
-  const root = parsed.body;
+  const root = parsed;
   const readScore = (node) => {
     const score = Number.parseFloat(node?.textContent?.replace("%", ""));
     return Number.isFinite(score) ? score / 100 : null;
