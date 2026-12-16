@@ -1,0 +1,120 @@
+name: Temporary 6-hour model server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: temporary-model-server
+  cancel-in-progress: true
+
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
+
+      - name: Download the model files from the original Space
+        run: python backend/download_models.py
+
+      - name: Start Gradio API
+        shell: bash
+        run: |
+          set -euo pipefail
+          nohup env GRADIO_ANALYTICS_ENABLED=False python -u backend/app.py > /tmp/name-that-llm-gradio.log 2>&1 &
+          echo $! > /tmp/name-that-llm-gradio.pid
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:7860/ >/dev/null; then
+              echo "Gradio API is responding on port 7860"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/name-that-llm-gradio.log
+          echo "Gradio did not become ready in time" >&2
+          exit 1
+
+      - name: Start a temporary Cloudflare tunnel
+        id: tunnel
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
+          chmod +x /tmp/cloudflared
+          nohup /tmp/cloudflared tunnel --url http://127.0.0.1:7860 --no-autoupdate --protocol http2 > /tmp/name-that-llm-cloudflared.log 2>&1 &
+          echo $! > /tmp/name-that-llm-cloudflared.pid
+          TUNNEL_URL=""
+          for i in $(seq 1 90); do
+            TUNNEL_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/name-that-llm-cloudflared.log | head -n 1 || true)"
+            if [ -n "$TUNNEL_URL" ]; then break; fi
+            sleep 2
+          done
+          if [ -z "$TUNNEL_URL" ]; then
+            cat /tmp/name-that-llm-cloudflared.log
+            echo "Cloudflare Quick Tunnel did not return a public URL" >&2
+            exit 1
+          fi
+          echo "Temporary endpoint created: $TUNNEL_URL"
+          curl --retry 12 --retry-delay 2 --retry-all-errors -fsS "$TUNNEL_URL/" >/dev/null
+          echo "url=$TUNNEL_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the temporary endpoint to the static UI
+        env:
+          TUNNEL_URL: ${{ steps.tunnel.outputs.url }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from datetime import datetime, timedelta, timezone
+          expires = datetime.now(timezone.utc) + timedelta(hours=5, minutes=50)
+          data = {
+              "mode": "actions",
+              "backend_url": os.environ["TUNNEL_URL"],
+              "expires_at": expires.isoformat().replace("+00:00", "Z"),
+          }
+          with open("name-that-llm/backend.json", "w", encoding="utf-8") as f:
+              json.dump(data, f)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add name-that-llm/backend.json
+          git commit -m "Set temporary model API endpoint"
+          git push origin HEAD:main
+
+      - name: Publish the Pages UI
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: name-that-llm
+
+      - name: Deploy the Pages UI
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Keep the temporary server alive
+        run: sleep 20700
+
+      - name: Stop the temporary server and tunnel
+        if: always()
+        run: |
+          kill "$(cat /tmp/name-that-llm-cloudflared.pid)" 2>/dev/null || true
+          kill "$(cat /tmp/name-that-llm-gradio.pid)" 2>/dev/null || true

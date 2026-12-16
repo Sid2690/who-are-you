@@ -1,0 +1,9 @@
+# Minimal dependencies for running the original classifier locally on CPU.
+# torch and transformers are not required for inference.
+gradio>=4.0,<6
+numpy>=2.0
+pandas
+scipy
+joblib
+scikit-learn==1.7.2
+huggingface_hub>=0.20

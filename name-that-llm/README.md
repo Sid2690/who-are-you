@@ -13,7 +13,7 @@ The model and its feature pipeline stay on that Hugging Face Space, so the UI re
 3. The `Deploy Name That LLM to GitHub Pages` workflow publishes this folder as the Pages site. After the first successful workflow, use the deployment URL shown under **Settings → Pages** or in the workflow’s deployment environment.
 4. Future pushes that change `name-that-llm/` redeploy the static page.
 
-The workflow uses GitHub Actions only to publish files. Actions runners are not used as a prediction server.
+The normal Pages workflow publishes only static files and uses the original Hugging Face API. The separate **Temporary 6-hour model server** workflow is a proof of concept: it downloads the same model artifacts, runs the API on a GitHub-hosted runner, exposes it through a temporary Cloudflare Quick Tunnel, and updates this page’s `backend.json`. It is manual-only, not a 24/7 service; the tunnel is public and temporary, so do not submit sensitive text. GitHub may cancel or delay a run, and Cloudflare Quick Tunnel availability is not guaranteed.
 
 ## Preview locally
 

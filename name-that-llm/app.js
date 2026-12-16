@@ -1,5 +1,21 @@
-const SPACE = "https://youssef-bakir-name-that-llm.hf.space";
-const PREDICT_URL = `${SPACE}/gradio_api/call/predict`;
+const HF_SPACE = "https://youssef-bakir-name-that-llm.hf.space";
+
+async function getPredictUrl() {
+  let config;
+  try {
+    const response = await fetch(`./backend.json?v=${Date.now()}`, { cache: "no-store" });
+    if (response.ok) config = await response.json();
+  } catch (_) {
+    // Keep the Hugging Face endpoint as the fallback if the status file is unavailable.
+  }
+  if (config?.mode === "actions") {
+    if (!config.backend_url || (config.expires_at && Date.now() >= Date.parse(config.expires_at))) {
+      throw new Error("The temporary GitHub Actions server is offline or expired. Start its workflow again.");
+    }
+    return `${config.backend_url.replace(/\/+$/, "")}/gradio_api/call/predict`;
+  }
+  return `${HF_SPACE}/gradio_api/call/predict`;
+}
 
 const passage = document.querySelector("#passage");
 const wordCount = document.querySelector("#word-count");
@@ -112,7 +128,8 @@ function renderResult(modelOutput, elapsedMs) {
 
 async function callSpace(text) {
   const startedAt = performance.now();
-  const startResponse = await fetch(PREDICT_URL, {
+  const predictUrl = await getPredictUrl();
+  const startResponse = await fetch(predictUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data: [text] }),
@@ -121,7 +138,7 @@ async function callSpace(text) {
   const { event_id: eventId } = await startResponse.json();
   if (!eventId) throw new Error("The model Space did not return a prediction job ID.");
 
-  const resultResponse = await fetch(`${PREDICT_URL}/${encodeURIComponent(eventId)}`, {
+  const resultResponse = await fetch(`${predictUrl}/${encodeURIComponent(eventId)}`, {
     headers: { Accept: "text/event-stream" },
   });
   if (!resultResponse.ok) throw new Error(`The model request failed (HTTP ${resultResponse.status}).`);
