@@ -254,6 +254,13 @@ passage.addEventListener("input", () => {
   wordCount.textContent = `${count} ${count === 1 ? "word" : "words"}`;
 });
 
+passage.addEventListener("keydown", (event) => {
+  if (event.ctrlKey && event.key === "Enter") {
+    event.preventDefault();
+    identifyButton.click();
+  }
+});
+
 identifyButton.addEventListener("click", async () => {
   const text = passage.value.trim();
   if (countWords(text) < 20) {
