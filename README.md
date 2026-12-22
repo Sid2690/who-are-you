@@ -2,7 +2,7 @@
 
 ## Name That LLM
 
-A clean static front end for the Peregrine-1 authorship classifier. It calls a temporary GitHub Actions
+A clean static front end for the Who Are You authorship classifier. It calls a temporary GitHub Actions
 model server for inference; GitHub Pages serves only the UI.
 
 - [Open the app source](./name-that-llm/)
@@ -14,7 +14,7 @@ The workflow deploys the static interface. It does not run GitHub Actions as a p
 ## What changed
 
 The demo used to load a 40 MB TF-IDF + stylometry logistic regression (`youssef-bakir/name-that-llm`)
-that knew 18 model names. It now runs **Peregrine-1**: a fine-tuned ModernBERT-large with four heads —
+that knew 18 model names. It now runs **Who Are You**: a fine-tuned ModernBERT-large with four heads —
 **41 model classes**, **20 labs**, and a **frontier yes/no** head.
 
 | | Before | Now |
@@ -37,8 +37,8 @@ writing-style features from the text and returns probabilities.
 | `name-that-llm/` | static UI (HTML/CSS/JS) deployed to GitHub Pages |
 | `name-that-llm/assets/logos/` | one SVG per lab — 21 files, see the README in that folder for attribution |
 | `backend/app.py` | Gradio API that the Pages UI calls through a Cloudflare tunnel |
-| `backend/model.py` | Peregrine-1 wrapper: lazy load, `classify()` → model/lab/frontier payload |
-| `backend/peregrine.py` | vendored copy of the loader published in the HF repo |
+| `backend/model.py` | Who Are You wrapper: lazy load, `classify()` → model/lab/frontier payload |
+| `backend/who_are_you.py` | vendored copy of the loader published in the HF repo |
 | `backend/download_models.py` | fetches the 758 MB of artifacts once per Actions-cache miss |
 | `backend/artifacts/` | download target (git-ignored, cached by the workflow) |
 | `.github/workflows/temporary-model-server.yml` | 6-hour rotating inference server |

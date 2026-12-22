@@ -5,7 +5,7 @@ This is a static GitHub Pages interface backed by the repository's GitHub Action
 ## How inference works
 
 1. Start **Actions → Temporary 6-hour model server → Run workflow** once. The same workflow is then scheduled to rotate at `00:00`, `06:00`, `12:00`, and `18:00` UTC. Scheduled runs wait for an active runner rather than canceling it.
-2. The GitHub-hosted runner downloads the **Peregrine-1** artifacts (758 MB: `model.safetensors`, config, tokenizer, `taxonomy.json`, `calibration.json`) from [Sidhu2690/Who_Are_You](https://huggingface.co/Sidhu2690/Who_Are_You), loads the ModernBERT-large classifier on CPU, and serves predictions from `backend/app.py` through a temporary Cloudflare Tunnel.
+2. The GitHub-hosted runner downloads the **Who Are You** artifacts (758 MB: `model.safetensors`, config, tokenizer, `taxonomy.json`, `calibration.json`) from [Sidhu2690/Who_Are_You](https://huggingface.co/Sidhu2690/Who_Are_You), loads the ModernBERT-large classifier on CPU, and serves predictions from `backend/app.py` through a temporary Cloudflare Tunnel.
 3. The workflow writes the live tunnel URL to `backend.json` and republishes the static page. The page sends predictions to that Actions runner.
 
 The artifacts are cached in GitHub Actions after the first successful download, so a rotation normally starts

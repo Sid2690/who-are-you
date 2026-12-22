@@ -1,4 +1,4 @@
-"""Gradio inference API for Name That LLM (CPU, lazy-loaded Peregrine-1 classifier).
+"""Gradio inference API for Name That LLM (CPU, lazy-loaded Who Are You classifier).
 
 41 model classes, 20 labs, and a frontier yes/no head. The static GitHub Pages UI
 renders the JSON payload from `predict`; the HTML string is a readable fallback for
@@ -100,7 +100,7 @@ def warm_up() -> bool:
     global _WARM
     with _WARM_LOCK:
         if not _WARM:
-            print("Loading Peregrine-1 classifier…", flush=True)
+            print("Loading Who Are You classifier…", flush=True)
             load_classifier()
             _WARM = True
             print("Classifier ready.", flush=True)

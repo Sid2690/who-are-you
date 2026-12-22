@@ -1,4 +1,4 @@
-"""Fetch the Peregrine-1 artifacts once per Actions-cache miss; inference runs locally.
+"""Fetch the Who Are You artifacts once per Actions-cache miss; inference runs locally.
 
 The artifacts are the files published in https://huggingface.co/Sidhu2690/Who_Are_You
 (model weights, config, tokenizer, taxonomy and calibration). They total about 758 MB.

@@ -1,4 +1,4 @@
-"""Peregrine-1 classifier wrapper for the Name That LLM backend.
+"""Who Are You classifier wrapper for the Name That LLM backend.
 
 This replaces the older TF-IDF + stylometry logistic-regression pipeline (the
 40 MB `model.joblib` / `logreg_222k_bundle.joblib` pair). The classifier is now a
@@ -8,8 +8,8 @@ fine-tuned ModernBERT-large encoder with four heads:
 
 Weights and taxonomy come from the Hugging Face Hub repo `Sidhu2690/Who_Are_You`;
 `download_models.py` fetches them into `backend/artifacts/` once per Actions-cache
-miss. The forward pass lives in the vendored `peregrine.py` (a byte-identical copy
-of the `peregrine.py` in the Hub repo), so there is a single source of truth.
+miss. The forward pass lives in the vendored `who_are_you.py` (a copy of the
+`who_are_you.py` in the Hub repo), so there is a single source of truth.
 
 CPU only: the demo runs on a GitHub-hosted runner, so the model is loaded in fp32
 and scored on CPU. One 320-token window takes roughly 1-2 s there.
@@ -41,11 +41,11 @@ def load_classifier(device: str | None = None):
 
             if str(BACKEND_DIR) not in sys.path:
                 sys.path.insert(0, str(BACKEND_DIR))
-            from peregrine import Peregrine
+            from who_are_you import WhoAreYou
 
             taxonomy = json.loads((ARTIFACTS / "taxonomy.json").read_text(encoding="utf-8"))
             _CLASS_LAB = dict(taxonomy["class_lab"])
-            _CLASSIFIER = Peregrine(str(ARTIFACTS), device=device or "cpu")
+            _CLASSIFIER = WhoAreYou(str(ARTIFACTS), device=device or "cpu")
     return _CLASSIFIER
 
 

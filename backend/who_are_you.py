@@ -1,13 +1,13 @@
-"""Peregrine: which model wrote this text?
+"""Who Are You: which model wrote this text?
 
-Self-contained inference for the Peregrine-1 attribution classifier (ModernBERT-large
-encoder, four heads: model class, lab, version, frontier).
+Self-contained inference for the **Who Are You** attribution classifier: a ModernBERT-large
+encoder with four heads (model class, lab, version, frontier).
 
-    from peregrine import Peregrine
-    clf = Peregrine("sidhu/peregrine-attribution")   # or a local folder
+    from who_are_you import WhoAreYou
+    clf = WhoAreYou("Sidhu2690/Who_Are_You")         # or a local folder
     clf("some text")["model"]                        # {"claude-opus/fable": 0.42, ...}
 
-    clf = Peregrine("."); clf.pool([t1, t2, t3])     # samples from ONE model: more accurate
+    clf = WhoAreYou("."); clf.pool([t1, t2, t3])      # samples from ONE model: more accurate
 
 Only numpy, torch, transformers, tokenizers and safetensors are needed.
 """
@@ -48,7 +48,7 @@ def clean(t):
     return t.strip()
 
 
-class PeregrineClassifier(nn.Module):
+class WhoAreYouClassifier(nn.Module):
     """ModernBERT encoder + mean pooling + four linear heads (matches the checkpoint exactly)."""
 
     def __init__(self, config: ModernBertConfig, n_class: int, n_lab: int, n_version: int):
@@ -68,7 +68,7 @@ class PeregrineClassifier(nn.Module):
         return self.head_class(z), self.head_lab(z), self.head_version(z), self.head_frontier(z).squeeze(-1)
 
 
-class Peregrine:
+class WhoAreYou:
     def __init__(self, folder: str = ".", device: str | None = None):
         if not os.path.isdir(folder):
             from huggingface_hub import snapshot_download
@@ -93,7 +93,7 @@ class Peregrine:
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         cfg = ModernBertConfig.from_pretrained(folder, reference_compile=False, attn_implementation="sdpa")
         self.cfg = cfg
-        self.model = PeregrineClassifier(cfg, len(self.class_names), len(self.lab_names), len(self.version_names))
+        self.model = WhoAreYouClassifier(cfg, len(self.class_names), len(self.lab_names), len(self.version_names))
         from safetensors.torch import load_file
         state = load_file(os.path.join(folder, "model.safetensors"))
         missing, unexpected = self.model.load_state_dict(state, strict=True), None
@@ -198,24 +198,29 @@ class Peregrine:
 
 def main():
     import argparse
-    ap = argparse.ArgumentParser(description="Which model wrote this?")
+    ap = argparse.ArgumentParser(description="Who Are You — which model wrote this?")
     ap.add_argument("files", nargs="*", help="text files (omit to read stdin)")
     ap.add_argument("--model", default=".", help="local folder or hub repo id")
     ap.add_argument("--device", default=None, help="cuda / cpu")
     ap.add_argument("--together", action="store_true", help="all files come from one model: pool them")
     a = ap.parse_args()
-    clf = Peregrine(a.model, a.device)
+    clf = WhoAreYou(a.model, a.device)
     if not a.files:
-        Peregrine.show("stdin", clf(__import__("sys").stdin.read()))
+        WhoAreYou.show("stdin", clf(__import__("sys").stdin.read()))
         return
     results = []
     for f in a.files:
         r = clf(open(f, encoding="utf-8", errors="replace").read())
         results.append(r)
-        Peregrine.show(f, r)
+        WhoAreYou.show(f, r)
     if a.together and len(results) > 1:
-        Peregrine.show(f"all {len(results)} files together", Peregrine.pool(results))
+        WhoAreYou.show(f"all {len(results)} files together", WhoAreYou.pool(results))
 
 
 if __name__ == "__main__":
     main()
+
+
+# Earlier releases shipped this class as `Peregrine`; the alias keeps old imports working.
+Peregrine = WhoAreYou
+PeregrineClassifier = WhoAreYouClassifier
