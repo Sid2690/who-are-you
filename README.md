@@ -53,3 +53,10 @@ SKIP_WARMUP=0 python backend/app.py      # Gradio on http://127.0.0.1:7860
 ```
 
 On a laptop CPU one 320-token window takes about 1–3 s; the model is warmed before the UI opens.
+
+## Licence
+
+MIT — see [LICENSE](./LICENSE). The model weights are MIT too: [Sidhu2690/Who_Are_You](https://huggingface.co/Sidhu2690/Who_Are_You).
+
+Lab logos in `name-that-llm/assets/logos/` remain the trademarks of their owners and are used only to
+identify each lab; see the README in that folder for sources.
