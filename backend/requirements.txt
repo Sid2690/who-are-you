@@ -1,9 +1,13 @@
-# Minimal dependencies for running the original classifier locally on CPU.
-# torch and transformers are not required for inference.
+# Dependencies for the Name That LLM backend.
+#
+# Inference is a fine-tuned ModernBERT-large classifier (torch + transformers),
+# loaded on CPU. The workflow installs the CPU-only torch wheel first:
+#     pip install torch --index-url https://download.pytorch.org/whl/cpu
+# so this list can stay free of CUDA packages.
 gradio>=4.0,<6
+torch>=2.1
+transformers>=4.48
+tokenizers>=0.20
+safetensors>=0.4
 numpy>=2.0
-pandas
-scipy
-joblib
-scikit-learn==1.7.2
-huggingface_hub>=0.20
+huggingface_hub>=0.26

@@ -5,12 +5,28 @@ This is a static GitHub Pages interface backed by the repository's GitHub Action
 ## How inference works
 
 1. Start **Actions → Temporary 6-hour model server → Run workflow** once. The same workflow is then scheduled to rotate at `00:00`, `06:00`, `12:00`, and `18:00` UTC. Scheduled runs wait for an active runner rather than canceling it.
-2. The GitHub-hosted runner loads the serialized scikit-learn classifier on CPU and serves predictions from `backend/app.py` through a temporary Cloudflare Tunnel.
-3. The workflow writes the live tunnel URL to `backend.json` and republishes the static page. The page sends predictions to that Actions runner, not to a Hugging Face inference Space.
+2. The GitHub-hosted runner downloads the **Peregrine-1** artifacts (758 MB: `model.safetensors`, config, tokenizer, `taxonomy.json`, `calibration.json`) from [Sidhu2690/Who_Are_You](https://huggingface.co/Sidhu2690/Who_Are_You), loads the ModernBERT-large classifier on CPU, and serves predictions from `backend/app.py` through a temporary Cloudflare Tunnel.
+3. The workflow writes the live tunnel URL to `backend.json` and republishes the static page. The page sends predictions to that Actions runner.
 
-The model artifacts are about 40 MB total. The workflow caches them in GitHub Actions after the first successful download; Hugging Face Hub is used only to populate a cache miss, not to handle inference. This is a stylometric classifier trained to distinguish 18 language-model candidates from writing-style patterns; it does not download or run the underlying GPT, Claude, Gemini, or other proprietary LLMs.
+The artifacts are cached in GitHub Actions after the first successful download, so a rotation normally starts
+serving in under a minute; a cache miss adds a few minutes (torch install + 758 MB download). Hugging Face Hub is
+used only to populate that cache, never to handle inference.
 
-GitHub-hosted runners are temporary, so a scheduled restart can create a short handoff while the next runner starts and Cloudflare publishes its new tunnel hostname. The schedule may be delayed by GitHub. The tunnel is public while active; do not submit sensitive text. When no active endpoint is configured, the page reports that the Actions backend is offline rather than falling back to Hugging Face.
+The classifier is statistical attribution: it compares writing patterns against **41 model classes across 20 labs**
+and returns a probability for each, plus a frontier yes/no estimate. It does not download or run the underlying
+GPT, Claude, Gemini, or other proprietary LLMs.
+
+GitHub-hosted runners are temporary, so a scheduled restart can create a short handoff while the next runner
+starts and Cloudflare publishes its new tunnel hostname. The schedule may be delayed by GitHub. The first
+prediction after a rotation pays a one-off model warm-up. The tunnel is public while active; do not submit
+sensitive text. When no active endpoint is configured, the page reports that the Actions backend is offline
+rather than falling back to Hugging Face.
+
+## Logos
+
+The result UI shows a logo for each lab in the taxonomy. All 21 SVGs live in `assets/logos/` and are committed
+locally — the Pages UI never fetches an image CDN at runtime. Sources and trademark notes are in
+[`assets/logos/README.md`](./assets/logos/README.md).
 
 ## Publish
 

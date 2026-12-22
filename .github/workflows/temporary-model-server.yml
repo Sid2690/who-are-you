@@ -37,10 +37,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: |
-            backend/model.joblib
-            backend/logreg_222k_bundle.joblib
-          # Bump v1 if the serialized classifier artifacts are intentionally replaced.
-          key: name-that-llm-classifier-v1-${{ runner.os }}
+            backend/artifacts
+          # Bump v1 if the classifier artifacts (Sidhu2690/Who_Are_You) are replaced.
+          # 758 MB of weights; the Actions cache limit is 10 GB per repository.
+          key: who-are-you-peregrine-v1-${{ runner.os }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -50,7 +50,11 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install backend dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          # CPU-only torch wheel: the CUDA build is ~2 GB larger and this runner has no GPU.
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r backend/requirements.txt
 
       - name: Load cached classifier artifacts (download on cache miss)
         run: python backend/download_models.py

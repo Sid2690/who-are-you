@@ -28,21 +28,76 @@ const loadingState = document.querySelector("#loading-state");
 const errorState = document.querySelector("#error-state");
 const resultState = document.querySelector("#result-state");
 
-const PROVIDERS = {
-  claude: { key: "claude", name: "Anthropic", logo: "./assets/logos/anthropic.svg" },
-  gpt: { key: "gpt", name: "OpenAI", logo: "./assets/logos/openai.svg" },
-  gemini: { key: "gemini", name: "Google", logo: "./assets/logos/google.svg" },
-  glm: { key: "glm", name: "Z.ai (GLM)", logo: "./assets/logos/zai.svg" },
-  qwen: { key: "qwen", name: "Alibaba (Qwen)", logo: "./assets/logos/qwen.svg" },
-  kimi: { key: "kimi", name: "Moonshot AI", logo: "./assets/logos/moonshotai.svg" },
+const LOGO_BASE = "./assets/logos/";
+
+// One entry per lab in the classifier taxonomy (20 labs). Keys are the lab names
+// returned by the backend; the prefix table below is only a fallback for older
+// payloads that carry model labels without a `lab` field.
+const LABS = {
+  Anthropic: { name: "Anthropic", logo: `${LOGO_BASE}anthropic.svg` },
+  OpenAI: { name: "OpenAI", logo: `${LOGO_BASE}openai.svg` },
+  Google: { name: "Google", logo: `${LOGO_BASE}google.svg` },
+  DeepSeek: { name: "DeepSeek", logo: `${LOGO_BASE}deepseek.svg` },
+  Alibaba: { name: "Alibaba (Qwen)", logo: `${LOGO_BASE}qwen.svg` },
+  Zhipu: { name: "Z.ai (GLM)", logo: `${LOGO_BASE}zai.svg` },
+  Meta: { name: "Meta", logo: `${LOGO_BASE}meta.svg` },
+  Moonshot: { name: "Moonshot AI", logo: `${LOGO_BASE}moonshotai.svg` },
+  xAI: { name: "xAI", logo: `${LOGO_BASE}x.svg` },
+  MiniMax: { name: "MiniMax", logo: `${LOGO_BASE}minimax.svg` },
+  Xiaomi: { name: "Xiaomi", logo: `${LOGO_BASE}xiaomi.svg` },
+  Mistral: { name: "Mistral AI", logo: `${LOGO_BASE}mistralai.svg` },
+  NVIDIA: { name: "NVIDIA", logo: `${LOGO_BASE}nvidia.svg` },
+  "Thinking Machines": { name: "Thinking Machines", logo: `${LOGO_BASE}thinkingmachines.svg` },
+  Amazon: { name: "Amazon", logo: `${LOGO_BASE}amazon.svg` },
+  Baidu: { name: "Baidu", logo: `${LOGO_BASE}baidu.svg` },
+  ByteDance: { name: "ByteDance", logo: `${LOGO_BASE}bytedance.svg` },
+  StepFun: { name: "StepFun", logo: `${LOGO_BASE}stepfun.svg` },
+  Tencent: { name: "Tencent", logo: `${LOGO_BASE}tencent.svg` },
+  Meituan: { name: "Meituan", logo: `${LOGO_BASE}meituan.svg` },
 };
 
-function providerFor(modelName) {
-  const normalized = String(modelName || "").toLowerCase();
-  const family = Object.keys(PROVIDERS).find((key) => normalized.startsWith(key));
-  if (family) return PROVIDERS[family];
-  const key = normalized.split("-")[0] || "unknown";
-  return { key, name: key === "unknown" ? "Unknown lab" : key.toUpperCase(), logo: "./assets/logos/generic.svg" };
+// class-name prefix -> lab, longest prefix first so "gemini" is never read as "gemma".
+const LAB_PREFIXES = [
+  ["claude", "Anthropic"], ["gpt", "OpenAI"], ["gemini", "Google"], ["gemma", "Google"],
+  ["deepseek", "DeepSeek"], ["qwen", "Alibaba"], ["glm", "Zhipu"], ["kimi", "Moonshot"],
+  ["grok", "xAI"], ["muse", "Meta"], ["llama", "Meta"], ["minimax", "MiniMax"],
+  ["mimo", "Xiaomi"], ["mistral", "Mistral"], ["nemotron", "NVIDIA"], ["inkling", "Thinking Machines"],
+  ["ergo", "Amazon"], ["ernie", "Baidu"], ["seed", "ByteDance"], ["step", "StepFun"],
+  ["hunyuan", "Tencent"], ["longcat", "Meituan"],
+].sort((a, b) => b[0].length - a[0].length);
+
+const GENERIC = { key: "unknown", name: "Unknown lab", logo: `${LOGO_BASE}generic.svg` };
+
+function labFor(candidate) {
+  const declared = typeof candidate === "object" && candidate ? candidate.lab : null;
+  if (declared && LABS[declared]) return LABS[declared];
+  const normalized = String(
+    typeof candidate === "object" && candidate ? candidate.label : candidate || "",
+  ).toLowerCase();
+  const hit = LAB_PREFIXES.find(([prefix]) => normalized.startsWith(prefix));
+  if (hit && LABS[hit[1]]) return LABS[hit[1]];
+  return GENERIC;
+}
+
+const NAME_FIXES = {
+  Gpt: "GPT", Glm: "GLM", Nvidia: "NVIDIA", Minimax: "MiniMax", Mimo: "MiMo",
+  Ernie: "ERNIE", Oss: "OSS", Qwen: "Qwen", Kimi: "Kimi", Hm: "HM",
+};
+
+function prettyModel(label) {
+  return String(label || "")
+    .split("/")
+    .map((part) =>
+      part
+        .split(/[-_ ]+/)
+        .filter(Boolean)
+        .map((token) => {
+          const titled = token.charAt(0).toUpperCase() + token.slice(1);
+          return NAME_FIXES[titled] || titled;
+        })
+        .join(" "),
+    )
+    .join(" / ");
 }
 
 function providerLogo(provider, className) {
@@ -96,7 +151,7 @@ function renderResult(modelOutput, elapsedMs) {
   if (!candidates.length) throw new Error("The model returned no candidate scores. Please try again.");
 
   const winner = candidates[0];
-  const winnerProvider = providerFor(winner.label);
+  const winnerProvider = labFor(winner);
   const root = document.createDocumentFragment();
 
   const top = el("div", "result-top");
@@ -109,10 +164,25 @@ function renderResult(modelOutput, elapsedMs) {
   winnerBadge.append(providerLogo(winnerProvider, "provider-logo provider-logo--winner"));
   winnerRow.append(winnerBadge);
   const identity = el("div", "winner-identity");
-  identity.append(el("h2", "winner-name", winner.label));
+  identity.append(el("h2", "winner-name", prettyModel(winner.label)));
   identity.append(el("div", "winner-provider", winnerProvider.name));
   winnerRow.append(identity);
   root.append(winnerRow);
+
+  const frontier = modelOutput?.frontier;
+  const tokenCount = Number(modelOutput?.tokens || 0);
+  if (frontier || tokenCount) {
+    const pills = el("div", "pill-row");
+    if (frontier) {
+      const probability = Number(frontier.probability || 0);
+      pills.append(el("span", "pill", `frontier ${frontier.label === "yes" ? "yes" : "no"} · ${Math.round(probability * 100)}%`));
+    }
+    if (tokenCount) {
+      const windows = Number(modelOutput?.windows || 1);
+      pills.append(el("span", "pill", `${tokenCount} tokens · ${windows} window${windows === 1 ? "" : "s"}`));
+    }
+    root.append(pills);
+  }
 
   const score = Number(winner.confidence || 0);
   const scoreLine = el("div", "score-line");
@@ -125,25 +195,32 @@ function renderResult(modelOutput, elapsedMs) {
   track.append(fill);
   root.append(track);
 
-  const labTotals = new Map();
-  for (const candidate of candidates) {
-    const provider = providerFor(candidate.label);
-    const confidence = Math.max(0, Number(candidate.confidence || 0));
-    const current = labTotals.get(provider.key) || { provider, confidence: 0 };
-    current.confidence += confidence;
-    labTotals.set(provider.key, current);
+  // The backend sends lab probabilities straight from the model's lab head; older
+  // payloads only carry per-model scores, so fall back to summing them by lab.
+  let labScores;
+  if (Array.isArray(modelOutput?.labs) && modelOutput.labs.length) {
+    labScores = modelOutput.labs
+      .map((entry) => ({ provider: labFor({ lab: entry.lab, label: entry.lab }), confidence: Math.max(0, Number(entry.confidence || 0)) }))
+      .sort((a, b) => b.confidence - a.confidence);
+  } else {
+    const labTotals = new Map();
+    for (const candidate of candidates) {
+      const provider = labFor(candidate);
+      const confidence = Math.max(0, Number(candidate.confidence || 0));
+      const current = labTotals.get(provider.name) || { provider, confidence: 0 };
+      current.confidence += confidence;
+      labTotals.set(provider.name, current);
+    }
+    labScores = [...labTotals.values()].sort((a, b) => b.confidence - a.confidence);
   }
-  const labScores = [...labTotals.values()].sort((a, b) => b.confidence - a.confidence);
   root.append(el("h3", "section-heading", "AI lab probability"));
   root.append(el(
     "p",
     "section-note",
-    candidates.length >= 18
-      ? "Candidate scores are summed by the lab that produced each model."
-      : `Summed from the ${candidates.length} model scores returned by this backend.`,
+    `Lab scores come from the classifier's own lab head across ${candidates.length} model classes.`,
   ));
   const labList = el("div", "lab-list");
-  for (const lab of labScores) {
+  for (const lab of labScores.slice(0, 8)) {
     const row = el("div", "lab-row");
     const logoBox = el("div", "lab-logo-box");
     logoBox.append(providerLogo(lab.provider, "lab-logo"));
@@ -159,17 +236,17 @@ function renderResult(modelOutput, elapsedMs) {
   }
   root.append(labList);
 
-  root.append(el("h3", "section-heading model-heading", "Top 6 candidate models"));
+  root.append(el("h3", "section-heading model-heading", "Top 8 candidate models"));
   const modelList = el("div", "model-list");
-  for (const [index, candidate] of candidates.slice(0, 6).entries()) {
-    const provider = providerFor(candidate.label);
+  for (const [index, candidate] of candidates.slice(0, 8).entries()) {
+    const provider = labFor(candidate);
     const row = el("div", "candidate");
     row.append(el("span", "candidate-rank", String(index + 1).padStart(2, "0")));
     const logoBox = el("div", "candidate-logo-box");
     logoBox.append(providerLogo(provider, "candidate-logo"));
     row.append(logoBox);
     const details = el("div", "candidate-details");
-    details.append(el("span", "candidate-name", candidate.label));
+    details.append(el("span", "candidate-name", prettyModel(candidate.label)));
     details.append(el("span", "candidate-lab", provider.name));
     row.append(details);
     row.append(el("span", "candidate-score", `${(Number(candidate.confidence || 0) * 100).toFixed(1)}%`));
@@ -177,7 +254,7 @@ function renderResult(modelOutput, elapsedMs) {
   }
   root.append(modelList);
 
-  root.append(el("p", "result-disclaimer", "Statistical attribution only. Short or edited passages can make model identification unreliable."));
+  root.append(el("p", "result-disclaimer", "Statistical attribution only. The classifier knows 41 model classes across 20 labs; text from any other model, or from a person, is still assigned to one of them."));
   resultState.replaceChildren(root);
   resultState.hidden = false;
   loadingState.hidden = true;
@@ -264,7 +341,7 @@ passage.addEventListener("keydown", (event) => {
 identifyButton.addEventListener("click", async () => {
   const text = passage.value.trim();
   if (countWords(text) < 20) {
-    showError("Please paste at least 20 words. The model was trained on passages of about 36–274 words.");
+    showError("Please paste at least 20 words — the classifier reads 320-token windows, and short samples are unreliable.");
     return;
   }
   errorState.textContent = "";

@@ -1,67 +1,93 @@
-"""Lightweight 'Name That LLM' classifier for the demo.
+"""Peregrine-1 classifier wrapper for the Name That LLM backend.
 
-TF-IDF (word + character n-grams) + ~135 stylometric features + logistic regression.
-Settings were chosen on folds 0-1 of the frozen CV: the opener / punctuation-sequence TF-IDF
-blocks used in Week 3 lowered accuracy here, and a stylometry weight of 0.5 worked best.
-This is a simplified version of the Week 2-3 pipeline: CPU only, fast, and small
-enough to load in a web app. It does not use the GPU-heavy LLM features of Weeks 4-8.
+This replaces the older TF-IDF + stylometry logistic-regression pipeline (the
+40 MB `model.joblib` / `logreg_222k_bundle.joblib` pair). The classifier is now a
+fine-tuned ModernBERT-large encoder with four heads:
+
+    model class (41)  |  lab (20)  |  version (113, auxiliary)  |  frontier (binary)
+
+Weights and taxonomy come from the Hugging Face Hub repo `Sidhu2690/Who_Are_You`;
+`download_models.py` fetches them into `backend/artifacts/` once per Actions-cache
+miss. The forward pass lives in the vendored `peregrine.py` (a byte-identical copy
+of the `peregrine.py` in the Hub repo), so there is a single source of truth.
+
+CPU only: the demo runs on a GitHub-hosted runner, so the model is loaded in fp32
+and scored on CPU. One 320-token window takes roughly 1-2 s there.
 """
-import numpy as np
-from scipy.sparse import hstack, csr_matrix
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-from sklearn.multiclass import OneVsRestClassifier
-from sklearn.preprocessing import StandardScaler, Normalizer
+from __future__ import annotations
 
-from stylometry import extract_advanced_stylometrics
+import json
+import threading
+from pathlib import Path
+
+HUB_REPO = "Sidhu2690/Who_Are_You"
+BACKEND_DIR = Path(__file__).resolve().parent
+ARTIFACTS = BACKEND_DIR / "artifacts"
+
+_LOCK = threading.Lock()
+_CLASSIFIER = None
+_CLASS_LAB: dict[str, str] = {}
 
 
-def family_of(label: str) -> str:
-    """'claude-opus-5' -> 'claude', 'qwen3.8-max' -> 'qwen3.8'."""
-    return label.split("-")[0]
+def load_classifier(device: str | None = None):
+    """Load the model once and reuse it for every request."""
+    global _CLASSIFIER, _CLASS_LAB
+    if _CLASSIFIER is not None:
+        return _CLASSIFIER
+
+    with _LOCK:
+        if _CLASSIFIER is None:
+            import sys
+
+            if str(BACKEND_DIR) not in sys.path:
+                sys.path.insert(0, str(BACKEND_DIR))
+            from peregrine import Peregrine
+
+            taxonomy = json.loads((ARTIFACTS / "taxonomy.json").read_text(encoding="utf-8"))
+            _CLASS_LAB = dict(taxonomy["class_lab"])
+            _CLASSIFIER = Peregrine(str(ARTIFACTS), device=device or "cpu")
+    return _CLASSIFIER
 
 
-class NameThatLLMClassifier:
-    def __init__(self, C: float = 20.0, style_weight: float = 0.5):
-        self.C = C
-        self.style_weight = style_weight
+def class_lab(label: str) -> str:
+    """'claude-sonnet' -> 'Anthropic'."""
+    if not _CLASS_LAB:
+        load_classifier()
+    return _CLASS_LAB.get(label, "Unknown")
 
-    def _build(self):
-        self.v_word = TfidfVectorizer(ngram_range=(1, 2), token_pattern=r"(?u)\b\w+\b|[^\w\s]",
-                                      lowercase=False, sublinear_tf=True, min_df=2,
-                                      max_features=100_000, dtype=np.float32)
-        self.v_char = TfidfVectorizer(ngram_range=(1, 5), analyzer="char", lowercase=False,
-                                      sublinear_tf=True, min_df=3, max_features=150_000,
-                                      dtype=np.float32)
-        self.scaler, self.norm = StandardScaler(), Normalizer(norm="l2")
 
-    def _features(self, texts, fit: bool):
-        texts = list(texts)
-        sty, _, _ = extract_advanced_stylometrics(texts)
-        if fit:
-            self.style_columns_ = list(sty.columns)
-            parts = [self.v_word.fit_transform(texts), self.v_char.fit_transform(texts)]
-            X_sty = self.norm.fit_transform(self.scaler.fit_transform(sty.values)) * self.style_weight
-        else:
-            sty = sty.reindex(columns=self.style_columns_, fill_value=0.0)
-            parts = [self.v_word.transform(texts), self.v_char.transform(texts)]
-            X_sty = self.norm.transform(self.scaler.transform(sty.values)) * self.style_weight
-        return hstack(parts + [csr_matrix(X_sty)], format="csr")
+def classify(text: str, top_models: int | None = None) -> dict:
+    """Score one passage.
 
-    def fit(self, texts, labels):
-        self._build()
-        X = self._features(texts, fit=True)
-        # One-vs-rest liblinear, as in the original Week 2-3 pipeline. Wrapped explicitly because
-        # scikit-learn >= 1.8 no longer applies one-vs-rest automatically for liblinear.
-        self.clf = OneVsRestClassifier(
-            LogisticRegression(C=self.C, max_iter=300, solver="liblinear", random_state=42), n_jobs=-1)
-        self.clf.fit(X, np.asarray(labels))
-        self.classes_ = self.clf.classes_
-        return self
+    Returns the payload the static front end consumes:
 
-    def predict_proba(self, texts):
-        p = self.clf.predict_proba(self._features(texts, fit=False))
-        return p / p.sum(axis=1, keepdims=True)  # liblinear is one-vs-rest; renormalise
+        {
+          "confidences": [{"label": "claude-sonnet", "confidence": 0.31, "lab": "Anthropic"}, ...],
+          "labs":        [{"lab": "Anthropic", "confidence": 0.44}, ...],
+          "frontier":    {"probability": 0.08, "label": "no"},
+          "tokens": 512, "windows": 2
+        }
+    """
+    classifier = load_classifier()
+    result = classifier(text)
 
-    def predict(self, texts):
-        return self.classes_[self.predict_proba(texts).argmax(axis=1)]
+    models = sorted(result["model"].items(), key=lambda kv: -kv[1])
+    if top_models is not None:
+        models = models[:top_models]
+
+    labs = sorted(result["lab"].items(), key=lambda kv: -kv[1])
+    frontier_p = float(result["frontier"])
+    return {
+        "confidences": [
+            {"label": name, "confidence": float(p), "lab": class_lab(name)} for name, p in models
+        ],
+        "labs": [{"lab": name, "confidence": float(p)} for name, p in labs],
+        "frontier": {"probability": frontier_p, "label": "yes" if frontier_p >= 0.5 else "no"},
+        "tokens": int(result["tokens"]),
+        "windows": int(result["windows"]),
+    }
+
+
+def predict_proba(text: str) -> dict[str, float]:
+    """Backwards-compatible label -> probability mapping."""
+    return {item["label"]: item["confidence"] for item in classify(text)["confidences"]}

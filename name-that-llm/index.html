@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f8fa">
-  <meta name="description" content="Compare a passage against 18 language-model writing profiles.">
+  <meta name="description" content="Compare a passage against 41 language-model writing profiles from 20 labs.">
   <title>Name That LLM</title>
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./results.css?v=ai-labs-logos-1">
+  <link rel="stylesheet" href="./results.css?v=peregrine-41-1">
 </head>
 <body>
   <main class="page">
@@ -16,13 +16,13 @@
         <span class="wordmark-icon">N</span>
         <span>Name That LLM</span>
       </a>
-      <span class="topbar-note">Text authorship · 18 model candidates</span>
+      <span class="topbar-note">Text authorship · 41 model candidates · 20 labs</span>
     </header>
 
     <section class="intro" aria-labelledby="title">
       <p class="eyebrow">A small authorship study</p>
       <h1 id="title">Who might have written this?</h1>
-      <p class="intro-copy">Paste a passage to compare its writing patterns with 18 language models.</p>
+      <p class="intro-copy">Paste a passage to compare its writing patterns with 41 language models from 20 labs — and see whether it looks like frontier-model output.</p>
     </section>
 
     <section class="workspace" aria-label="Model comparison">
@@ -31,7 +31,7 @@
         <textarea id="passage" spellcheck="false" placeholder="Paste a passage here…&#10;&#10;For a more useful comparison, use a few paragraphs and preserve the original punctuation."></textarea>
         <div class="input-meta">
           <span id="word-count">0 words</span>
-          <span>Best with 36–274 words</span>
+          <span>Best with 100+ words</span>
         </div>
         <div class="controls">
           <button id="identify" class="button button-primary" type="button">
@@ -59,9 +59,9 @@
     </section>
 
     <footer class="page-footer">
-      <span>Statistical attribution, not proof of authorship.</span>
+      <span>Statistical attribution, not proof of authorship. · 41 classes · 20 labs · Peregrine-1 on ModernBERT-large</span>
     </footer>
   </main>
-  <script src="./app.js?v=ai-labs-logos-20261216-1" defer></script>
+  <script src="./app.js?v=peregrine-41-1" defer></script>
 </body>
 </html>
