@@ -171,17 +171,36 @@ function renderResult(modelOutput, elapsedMs) {
 
   const frontier = modelOutput?.frontier;
   const tokenCount = Number(modelOutput?.tokens || 0);
-  if (frontier || tokenCount) {
-    const pills = el("div", "pill-row");
-    if (frontier) {
-      const probability = Number(frontier.probability || 0);
-      pills.append(el("span", "pill", `frontier ${frontier.label === "yes" ? "yes" : "no"} · ${Math.round(probability * 100)}%`));
-    }
-    if (tokenCount) {
-      const windows = Number(modelOutput?.windows || 1);
-      pills.append(el("span", "pill", `${tokenCount} tokens · ${windows} window${windows === 1 ? "" : "s"}`));
-    }
-    root.append(pills);
+
+  if (frontier) {
+    const probability = Math.min(1, Math.max(0, Number(frontier.probability || 0)));
+    const isFrontier = (frontier.label || (probability >= 0.5 ? "yes" : "no")) === "yes";
+    const frontierRow = el("div", isFrontier ? "frontier-row frontier-row--yes" : "frontier-row frontier-row--no");
+    const frontierText = el("div", "frontier-text");
+    frontierText.append(el("span", "frontier-label", "Frontier model"));
+    frontierText.append(el(
+      "span",
+      "frontier-note",
+      "Fable, Opus 5 and newer, GPT Astra",
+    ));
+    frontierRow.append(frontierText);
+    const verdict = el("span", isFrontier ? "frontier-badge frontier-badge--yes" : "frontier-badge frontier-badge--no", isFrontier ? "yes" : "no");
+    frontierRow.append(verdict);
+    frontierRow.append(el("strong", "frontier-value", `${Math.round(probability * 100)}%`));
+    const frontierTrack = el("div", "frontier-track");
+    const frontierFill = el("div", isFrontier ? "frontier-fill frontier-fill--yes" : "frontier-fill frontier-fill--no");
+    frontierFill.style.width = `${(probability * 100).toFixed(1)}%`;
+    frontierTrack.append(frontierFill);
+    frontierRow.append(frontierTrack);
+    root.append(frontierRow);
+  }
+
+  if (tokenCount) {
+    const windows = Number(modelOutput?.windows || 1);
+    const meta = el("div", "pill-row");
+    meta.append(el("span", "pill", `${tokenCount} tokens · ${windows} window${windows === 1 ? "" : "s"}`));
+    meta.append(el("span", "pill", `${candidates.length} classes scored`));
+    root.append(meta);
   }
 
   const score = Number(winner.confidence || 0);
@@ -253,6 +272,10 @@ function renderResult(modelOutput, elapsedMs) {
     modelList.append(row);
   }
   root.append(modelList);
+
+  if (!frontier) {
+    root.append(el("p", "result-note", "This backend did not return a frontier score — it is running an older classifier. Restart the Temporary 6-hour model server workflow to get the 41-class Peregrine-1 backend."));
+  }
 
   root.append(el("p", "result-disclaimer", "Statistical attribution only. The classifier knows 41 model classes across 20 labs; text from any other model, or from a person, is still assigned to one of them."));
   resultState.replaceChildren(root);

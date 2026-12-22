@@ -120,8 +120,8 @@ def _result_html(payload: dict, latency_ms: float) -> str:
     pills = (
         f"<div class='pill-row'>"
         f"<span class='pill'>lab <strong>{html.escape(top.get('lab', 'Unknown'))}</strong></span>"
-        f"<span class='pill'>frontier <strong>{frontier['label']}</strong>"
-        f" ({frontier['probability'] * 100:.0f}%)</span>"
+        f"<span class='pill'>Frontier model <strong>{frontier['label']}</strong>"
+        f" &middot; {frontier['probability'] * 100:.0f}% (Fable, Opus 5+, Astra)</span>"
         f"<span class='pill'>{payload['tokens']} tokens · {payload['windows']} window"
         f"{'s' if payload['windows'] != 1 else ''}</span>"
         f"</div>"

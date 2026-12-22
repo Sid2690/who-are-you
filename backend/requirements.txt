@@ -6,7 +6,7 @@
 # so this list can stay free of CUDA packages.
 gradio>=4.0,<6
 torch>=2.1
-transformers>=4.48
+transformers==4.57.6   # the version the model was exported and tested with
 tokenizers>=0.20
 safetensors>=0.4
 numpy>=2.0
