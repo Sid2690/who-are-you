@@ -28,6 +28,45 @@ jobs:
         uses: actions/checkout@v7
       - name: Configure Pages
         uses: actions/configure-pages@v6
+      # The temporary model server publishes the fresh tunnel URL into the Pages
+      # artifact directly; the repository copy can lag behind (its push is
+      # best-effort). Adopt whichever backend.json expires later so a UI-only
+      # deploy can never resurrect a dead endpoint.
+      - name: Refresh backend endpoint from the live site
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request
+          owner, name = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+          live_url = f"https://{owner.lower()}.github.io/{name}/backend.json"
+          path = "name-that-llm/backend.json"
+
+          def load(p):
+              with open(p, encoding="utf-8") as f:
+                  return json.load(f)
+
+          repo_cfg = load(path)
+          try:
+              req = urllib.request.Request(
+                  live_url, headers={"Cache-Control": "no-cache"}
+              )
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  live_cfg = json.load(r)
+          except Exception as exc:
+              print(f"::warning::Live backend.json unreachable ({exc}); keeping the repository copy.")
+              raise SystemExit(0)
+
+          if (
+              live_cfg.get("mode") == "actions"
+              and live_cfg.get("backend_url")
+              and str(live_cfg.get("expires_at", "")) >= str(repo_cfg.get("expires_at", ""))
+          ):
+              with open(path, "w", encoding="utf-8") as f:
+                  json.dump(live_cfg, f)
+              print(f"Adopted live endpoint {live_cfg['backend_url']} (expires {live_cfg.get('expires_at')}).")
+          else:
+              print("Repository copy expires later; keeping it.")
+          PY
       - name: Upload static site
         uses: actions/upload-pages-artifact@v5
         with:
